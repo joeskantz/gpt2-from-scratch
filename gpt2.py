@@ -11,44 +11,106 @@ class GPTConfig:
     vocab_size: int = 50257 # GPT-2 BPE vocabulary
     n_layer: int = 12 # num transformer blocks
     n_head: int = 12 # num attention heads
-    n_embed: int = 768 # embedding dimension
+    n_embd: int = 768 # embedding dimension
     dropout: float = 0.0 # nonzero for training, 0.0 for inference
     bias: bool = True # uses bias on Linear layers and LayerNorm
 
 
 class CausalSelfAttention(nn.Module):
+    """
+    Multi-head causal self-attention. Each token in the current sequence attends 
+    to itself and all earlier tokens (never to later ones), yielding a context-aware 
+    representation of each position.
+    """
     def __init__(self, config: GPTConfig):
         pass
+
     def forward(self, x):
+        """
+        x: tensor of shape (batch, seq_len, n_embd)
+        Returns: tensor of shape (batch, seq_len, n_embd)
+        """
         pass
 
 
 class MLP(nn.Module):
+    """
+    Position-wise feedforward network. Each token's representation is 
+    independently fed through, expanding to a larger hidden dimension
+    before being projected back.
+    """
     def __init__(self, config: GPTConfig):
         pass
+
     def forward(self, x):
+        """
+        x: tensor of shape (batch, seq_len, n_embd)
+        Returns: tensor of shape (batch, seq_len, n_embd)
+        """
         pass
 
 
 class Block(nn.Module):
+    """
+    Single transformer block, i.e. one causal self-attention sublayer
+    followed by one MLP sublayer, each of which is wrapped with layer
+    normalization and a residual connection.
+    """
     def __init__(self, config: GPTConfig):
         pass
+
     def forward(self, x):
+        """
+        x: tensor of shape (batch, seq_len, n_embd)
+        Returns: tensor of shape (batch, seq_len, n_embd)
+        """
         pass
 
 
 class GPT(nn.Module):
+    """
+    Full GPT-2 decoder-only transformer. Maps a sequence of token IDs to
+    a sequence of next-token logits over the model's vocabulary. Composed
+    of token and positional embeddings, stack of transformer blocks, final 
+    normalization, and a language modeling (LM) head.
+    """
     def __init__(self, config: GPTConfig):
         pass
+
     def forward(self, idx, targets=None):
+        """
+        Args: 
+            idx: tensor of token IDs, shape (batch, seq_len)
+            targets (optional): tensor of target token IDs for computing loss
+        Returns:
+            logits: tensor of shape (batch, seq_len, vocab_size)
+            loss: scalar tensor if target provided, else None
+        """
         pass
 
+    @classmethod
+    def from_pretrained(cls, model_type: str):
+        """
+        Construct GPT model, load pretrained weights from HuggingFace's GPT-2
+        Args:
+            model_type: identifier for the pretrained variant to load
+        Returns: 
+            GPT instance with initialized weights
+        """
+        pass
 
-@classmethod
-def from_pretrained(cls, model_type: str):
-    pass
+    @torch.no_grad()
+    def generate(self, idx, max_new_tokens: int, temperature: float = 1.0, top_k: int = None):
+        """
+        Autoregressive generation. Given the current sequence, repeatedly 
+        predicts the next token and appends it.
 
-
-@torch.no_grad()
-def generate(self, idx, max_new_tokens: int, temperature: float = 1.0, top_k: int = None):
-    pass
+        Args:
+            idx: tensor of prompt token IDs, shape (batch, seq_len)
+            max_new_tokens: num tokens to generate
+            temperature: scale logits before sampling (lower = more deterministic)
+            top_k (Optional): restricts sampling to the top-k most likely tokens
+        Returns:
+            tensor of shape (batch, seq_len + max_new_tokens)
+        """
+        pass
