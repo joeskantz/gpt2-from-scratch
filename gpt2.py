@@ -4,6 +4,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from dataclasses import dataclass
 
+device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
 @dataclass
 class GPTConfig:
@@ -23,19 +24,26 @@ class CausalSelfAttention(nn.Module):
     representation of each position.
     """
     def __init__(self, config: GPTConfig):
-        pass
+        super().__init__() # register as PyTorch module (params, state tracking, etc)
+        self.config = config
+        self.QKV = nn.Linear((), (3*config.n_embd))
+        self.output = nn.Linear((config.n_embd), (config.n_embd))
+        # boolean mask for upper triangle (excluding diagonal)
+        self.mask = torch.triu(torch.ones(matrix), diagonal=1).bool()
 
     def forward(self, x):
         """
         x: tensor of shape (batch, seq_len, n_embd)
         Returns: tensor of shape (batch, seq_len, n_embd)
         """
-        pass
+        # convention (B,T,C) where B=batch size, T=tokens or sequence len, 
+        #   C=channels or embedding/feature dimension
+
 
 
 class MLP(nn.Module):
     """
-    Position-wise feedforward network. Each token's representation is 
+    Position-wise feedforward network. Each token's representation is
     independently fed through, expanding to a larger hidden dimension
     before being projected back.
     """
