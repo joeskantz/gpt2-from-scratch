@@ -82,14 +82,27 @@ class MLP(nn.Module):
     before being projected back.
     """
     def __init__(self, config: GPTConfig):
-        pass
+        super().__init__()
+        self.config = config
+        self.fc = nn.Linear(config.n_embd, 4*config.n_embd, bias=config.bias)
+        # matches GPT-2 implementation (to verify token-for-token)
+        self.gelu = nn.GELU(approximate='tanh')
+        # project back to n_embd dimensions
+        self.proj = nn.Linear(4*config.n_embd, config.n_embd, bias=config.bias)
 
     def forward(self, x):
         """
         x: tensor of shape (batch, seq_len, n_embd)
         Returns: tensor of shape (batch, seq_len, n_embd)
         """
-        pass
+        # leading dims (B, T) pass through automatically - Linear/GELU broadcast 
+        # over leading dims
+        fc = self.fc(x)
+        gelu = self.gelu(fc)
+        proj = self.proj(gelu)
+        return proj
+
+
 
 
 class Block(nn.Module):
