@@ -27,7 +27,7 @@ class CausalSelfAttention(nn.Module):
         super().__init__() # register as PyTorch module (params, state tracking, etc)
         assert config.n_embd % config.n_head == 0, "Embedding dim must be divisible by number of heads."
         self.config = config
-        self.QKV = nn.Linear(config.n_embd, 3*config.n_embd, bias=config.bias)
+        self.qkv = nn.Linear(config.n_embd, 3*config.n_embd, bias=config.bias)
         self.output = nn.Linear(config.n_embd, config.n_embd, bias=config.bias)
         # boolean mask for upper triangle (excluding diagonal). 
         # initialized to max sequence len - sliced before applying during each forward pass
@@ -47,15 +47,32 @@ class CausalSelfAttention(nn.Module):
         Note: convention (B,T,C), where B=batch size, T=tokens
         or sequence len, C=channels or embedding/feature dim.
         """
-        # compute Query, Key, Value matrices
-        QKV = self.QKV(x)
+        B, T, C = x.shape
+        # compute query, key, value matrices
+        qkv = self.qkv(x)
         # each of shape (batch, seq_len, n_embd)
-        WQ = QKV[:, :, :self.n_embd]
-        WK = QKV[:, :, self.n_embd:2*self.n_embd]
-        WV = QKV[:, :, 2*self.n_embd:]
-        
-
-
+        q = qkv[:, :, :self.n_embd]
+        k = qkv[:, :, self.n_embd:2*self.n_embd]
+        v = qkv[:, :, 2*self.n_embd:]
+        # (B, T, 768) --> (B, T, 12, 64): 12 subvectors, one per head, each one 64 dimensional
+        # attention computation is batched matmul - last 2 dims must be the matrix dimensions, 
+        # first 2 the batch dims, i.e. per head work with (B, n_head) as batch dims and 
+        # (T, head_dim) as matrix dims --> (B, n_head, T, head_dim)
+        q = q.view(B, T, self.n_head, self.head_dim).transpose(1, 2)
+        k = k.view(B, T, self.n_head, self.head_dim).transpose(1, 2)
+        v = v.view(B, T, self.n_head, self.head_dim).transpose(1, 2)
+        scores = (q @ k.transpose(-2, -1)) / math.sqrt(self.head_dim)
+        # apply causal mask, fitting the input sequence length
+        scores = scores.masked_fill(self.mask[:T, :T], float('-inf'))
+        # softmax over each row of the attention matrix
+        attention_weights = torch.softmax(scores, dim=-1)
+        # shape (B, n_head, T, head_dim)
+        out = attention_weights @ v
+        # view requires input to be contiguous - result of out.transpose(2,1) has 
+        # shape (B, T, n_head, head_dim), which is correct but non-contiguous
+        out = out.transpose(2, 1).contiguous().view(B, T, C)
+        out = self.output(out)
+        return out
 
 
 class MLP(nn.Module):
