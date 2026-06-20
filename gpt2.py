@@ -25,19 +25,36 @@ class CausalSelfAttention(nn.Module):
     """
     def __init__(self, config: GPTConfig):
         super().__init__() # register as PyTorch module (params, state tracking, etc)
+        assert config.n_embd % config.n_head == 0, "Embedding dim must be divisible by number of heads."
         self.config = config
-        self.QKV = nn.Linear((), (3*config.n_embd))
-        self.output = nn.Linear((config.n_embd), (config.n_embd))
-        # boolean mask for upper triangle (excluding diagonal)
-        self.mask = torch.triu(torch.ones(matrix), diagonal=1).bool()
+        self.QKV = nn.Linear(config.n_embd, 3*config.n_embd, bias=config.bias)
+        self.output = nn.Linear(config.n_embd, config.n_embd, bias=config.bias)
+        # boolean mask for upper triangle (excluding diagonal). 
+        # initialized to max sequence len - sliced before applying during each forward pass
+        mask = torch.triu(torch.ones((config.block_size, config.block_size)), diagonal=1).bool()
+        # register_buffer registers in state dict, but isn't a learnable param (fixed, but still device-aware)
+        self.register_buffer('mask', mask)
+        self.head_dim = config.n_embd // config.n_head
+        # save as direct attributes for easier references
+        self.n_embd = config.n_embd
+        self.n_head = config.n_head
 
     def forward(self, x):
         """
         x: tensor of shape (batch, seq_len, n_embd)
         Returns: tensor of shape (batch, seq_len, n_embd)
+
+        Note: convention (B,T,C), where B=batch size, T=tokens
+        or sequence len, C=channels or embedding/feature dim.
         """
-        # convention (B,T,C) where B=batch size, T=tokens or sequence len, 
-        #   C=channels or embedding/feature dimension
+        # compute Query, Key, Value matrices
+        QKV = self.QKV(x)
+        # each of shape (batch, seq_len, n_embd)
+        WQ = QKV[:, :, :self.n_embd]
+        WK = QKV[:, :, self.n_embd:2*self.n_embd]
+        WV = QKV[:, :, 2*self.n_embd:]
+        
+
 
 
 
