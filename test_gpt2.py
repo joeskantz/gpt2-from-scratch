@@ -1,5 +1,5 @@
 import torch
-from gpt2 import GPTConfig, CausalSelfAttention, MLP, Block
+from gpt2 import GPTConfig, CausalSelfAttention, MLP, Block, GPT
 
 
 config = GPTConfig()
@@ -7,12 +7,11 @@ B, T, C = 12, 64, 768
 
 
 def test_causal_self_attention():
-    # config = GPTConfig(n_embd=64, n_head=4, block_size=32, dropout=0.0)
     attn = CausalSelfAttention(config)
     attn.eval()
     x = torch.randn(B, T, C)
     out = attn(x)
-    assert out.shape == (12, 64, 768), f"Causal self attention block - shape \
+    assert out.shape == (B, T, C), f"Causal self attention block - shape \
         mismatch. Expected ({B}, {T}, {C}), got {out.shape} instead."
     # Causal property check - modify inputs at positions t+1 and 
     # later - outputs at positions 0..t are unchanged
@@ -59,6 +58,21 @@ def test_block():
     print("Block tests passed!")
 
 
-test_causal_self_attention()
-test_mlp()
-test_block()
+def test_gpt_forward():
+    smaller_config = GPTConfig(block_size=64, vocab_size=1000, n_layer=2, n_head=4, n_embd=64, dropout=0.0)
+    model = GPT(smaller_config)
+    model.eval()
+    B_test, T_test = 2, 16
+    idx = torch.randint(0, smaller_config.vocab_size, (B_test, T_test))
+    logits, loss = model(idx)
+    expected_shape = (B_test, T_test, smaller_config.vocab_size)
+    assert logits.shape == expected_shape, f"Expected {expected_shape}, got {logits.shape} instead."
+    assert loss is None
+    assert model.transformer.wte.weight.data_ptr() == model.lm_head.weight.data_ptr(), "Weight tying not set up correctly"
+    print("Initial GPT forward tests passed (no targets)")
+
+if __name__ == "__main__":
+    test_causal_self_attention()
+    test_mlp()
+    test_block()
+    test_gpt_forward()

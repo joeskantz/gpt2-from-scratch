@@ -141,7 +141,23 @@ class GPT(nn.Module):
     normalization, and a language modeling (LM) head.
     """
     def __init__(self, config: GPTConfig):
-        pass
+        super().__init__()
+        self.config = config
+        self.transformer = nn.ModuleDict(dict(
+            # token embedding (maps integer token IDs to embd vectors)
+            wte = nn.Embedding(config.vocab_size, config.n_embd),
+            # positional embedding (maps position indices to vectors - GPT-2 uses learned pos embeddings)
+            wpe = nn.Embedding(config.block_size, config.n_embd),
+            # applied after embedding lookup
+            drop = nn.Dropout(config.dropout),
+            # stack of transformer blocks (h for "hidden layers")
+            h = nn.ModuleList([Block(config) for _ in range(config.n_layer)]),
+            # final LayerNorm applied after the last block, before the LM head (not all transformers have this)
+            ln_f = nn.LayerNorm(config.n_embd)
+        ))
+        self.lm_head = nn.Linear(config.n_embd, config.vocab_size, bias=False)
+        # weight tying, i.e. share weight matrices (saved ~40M params, what HuggingFace's checkpoint expects)
+        self.transformer.wte.weight = self.lm_head.weight
 
     def forward(self, idx, targets=None):
         """
@@ -152,7 +168,25 @@ class GPT(nn.Module):
             logits: tensor of shape (batch, seq_len, vocab_size)
             loss: scalar tensor if target provided, else None
         """
-        pass
+        # batch/sequence length
+        B, T = idx.shape
+        assert T <= self.config.block_size, f"Sequence length {T} > block size {self.config.block_size}."
+        # position indices must live on the same device as the input
+        positions = torch.arange(T, device=idx.device)
+        pos_emb = self.transformer.wpe(positions) # output shape (T, n_embd)
+        tok_emb = self.transformer.wte(idx) # output shape (B, T, n_embd)
+        # broadcasting handles missing batch dimension. output shape (B, T, n_embd)
+        x = pos_emb + tok_emb 
+        # apply dropout
+        x = self.transformer.drop(x)
+        # run through all Attention/MLP blocks
+        for block in self.transformer.h: # unavoidable python loop - no way to parallelize across blocks
+            # take curr x, flow through block, update result back to x
+            x = block(x)
+        # apply final LayerNorm
+        x = self.transformer.ln_f(x)
+        logits = self.lm_head(x)
+        return (logits, None)
 
     @classmethod
     def from_pretrained(cls, model_type: str):
