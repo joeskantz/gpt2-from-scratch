@@ -1,13 +1,15 @@
 import torch
-from gpt2 import GPTConfig, CausalSelfAttention, MLP
+from gpt2 import GPTConfig, CausalSelfAttention, MLP, Block
+
+
+config = GPTConfig()
+B, T, C = 12, 64, 768
 
 
 def test_causal_self_attention():
     # config = GPTConfig(n_embd=64, n_head=4, block_size=32, dropout=0.0)
-    config = GPTConfig()
     attn = CausalSelfAttention(config)
     attn.eval()
-    B, T, C = 12, 64, 768
     x = torch.randn(B, T, C)
     out = attn(x)
     assert out.shape == (12, 64, 768), f"Causal self attention block - shape \
@@ -24,10 +26,8 @@ def test_causal_self_attention():
 
 
 def test_mlp():
-    config = GPTConfig()
     mlp = MLP(config)
     mlp.eval()
-    B, T, C = 12, 64, 768
     x = torch.randn(B, T, C)
     out = mlp(x)
     assert out.shape == (B, T, C), f"MLP Shape Violated. Expected ({B}, {T}, {C}), \
@@ -45,5 +45,20 @@ def test_mlp():
     print("MLP tests passed!")
 
 
+def test_block():
+    block = Block(config)
+    block.eval()
+    x = torch.randn(B, T, C)
+    out = block(x)
+    assert out.shape == (B, T, C), f"Block test failed - expected {(B, T, C)}, got {out.shape}"
+    # Gradient flow check: residuals should let gradients flow back to the input
+    x = torch.randn(B, T, C, requires_grad=True)
+    out = block(x)
+    out.sum().backward()
+    assert x.grad is not None and x.grad.abs().sum() > 0, "Block test failed - no gradient flow"
+    print("Block tests passed!")
+
+
 test_causal_self_attention()
 test_mlp()
+test_block()

@@ -4,7 +4,9 @@ import torch.nn as nn
 import torch.nn.functional as F
 from dataclasses import dataclass
 
+
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+
 
 @dataclass
 class GPTConfig:
@@ -103,8 +105,6 @@ class MLP(nn.Module):
         return proj
 
 
-
-
 class Block(nn.Module):
     """
     Single transformer block, i.e. one causal self-attention sublayer
@@ -112,14 +112,25 @@ class Block(nn.Module):
     normalization and a residual connection.
     """
     def __init__(self, config: GPTConfig):
-        pass
+        super().__init__()
+        # separate LayerNorms - one before attention layer, one before MLP layer
+        self.ln1 = nn.LayerNorm(config.n_embd)
+        self.attn = CausalSelfAttention(config)
+        self.ln2 = nn.LayerNorm(config.n_embd)
+        self.mlp = MLP(config)
 
     def forward(self, x):
         """
         x: tensor of shape (batch, seq_len, n_embd)
         Returns: tensor of shape (batch, seq_len, n_embd)
         """
-        pass
+        # normalize --> attention layer --> update input
+        # note: pre-norm used (GPT-2/modern transformers), i.e. normalize before 
+        # the sublayer and then add the residual
+        # do not use the in-place addition operator - autograd needs the original x for backpropagation
+        x = x + self.attn(self.ln1(x))
+        x = x + self.mlp(self.ln2(x))
+        return x
 
 
 class GPT(nn.Module):
