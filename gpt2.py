@@ -3,6 +3,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from dataclasses import dataclass
+from transformers import GPT2LMHeadModel
 
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -29,8 +30,8 @@ class CausalSelfAttention(nn.Module):
         super().__init__() # register as PyTorch module (params, state tracking, etc)
         assert config.n_embd % config.n_head == 0, "Embedding dim must be divisible by number of heads."
         self.config = config
-        self.qkv = nn.Linear(config.n_embd, 3*config.n_embd, bias=config.bias)
-        self.output = nn.Linear(config.n_embd, config.n_embd, bias=config.bias)
+        self.c_attn = nn.Linear(config.n_embd, 3*config.n_embd, bias=config.bias)
+        self.c_proj = nn.Linear(config.n_embd, config.n_embd, bias=config.bias)
         # boolean mask for upper triangle (excluding diagonal). 
         # initialized to max sequence len - sliced before applying during each forward pass
         mask = torch.triu(torch.ones((config.block_size, config.block_size)), diagonal=1).bool()
@@ -51,11 +52,11 @@ class CausalSelfAttention(nn.Module):
         """
         B, T, C = x.shape
         # compute query, key, value matrices
-        qkv = self.qkv(x)
+        c_attn = self.c_attn(x)
         # each of shape (batch, seq_len, n_embd)
-        q = qkv[:, :, :self.n_embd]
-        k = qkv[:, :, self.n_embd:2*self.n_embd]
-        v = qkv[:, :, 2*self.n_embd:]
+        q = c_attn[:, :, :self.n_embd]
+        k = c_attn[:, :, self.n_embd:2*self.n_embd]
+        v = c_attn[:, :, 2*self.n_embd:]
         # (B, T, 768) --> (B, T, 12, 64): 12 subvectors, one per head, each one 64 dimensional
         # attention computation is batched matmul - last 2 dims must be the matrix dimensions, 
         # first 2 the batch dims, i.e. per head work with (B, n_head) as batch dims and 
@@ -73,7 +74,7 @@ class CausalSelfAttention(nn.Module):
         # view requires input to be contiguous - result of out.transpose(2,1) has 
         # shape (B, T, n_head, head_dim), which is correct but non-contiguous
         out = out.transpose(2, 1).contiguous().view(B, T, C)
-        out = self.output(out)
+        out = self.c_proj(out)
         return out
 
 
@@ -86,11 +87,11 @@ class MLP(nn.Module):
     def __init__(self, config: GPTConfig):
         super().__init__()
         self.config = config
-        self.fc = nn.Linear(config.n_embd, 4*config.n_embd, bias=config.bias)
+        self.c_fc = nn.Linear(config.n_embd, 4*config.n_embd, bias=config.bias)
         # matches GPT-2 implementation (to verify token-for-token)
         self.gelu = nn.GELU(approximate='tanh')
         # project back to n_embd dimensions
-        self.proj = nn.Linear(4*config.n_embd, config.n_embd, bias=config.bias)
+        self.c_proj = nn.Linear(4*config.n_embd, config.n_embd, bias=config.bias)
 
     def forward(self, x):
         """
@@ -99,10 +100,10 @@ class MLP(nn.Module):
         """
         # leading dims (B, T) pass through automatically - Linear/GELU broadcast 
         # over leading dims
-        fc = self.fc(x)
+        fc = self.c_fc(x)
         gelu = self.gelu(fc)
-        proj = self.proj(gelu)
-        return proj
+        c_proj = self.c_proj(gelu)
+        return c_proj
 
 
 class Block(nn.Module):
@@ -114,9 +115,9 @@ class Block(nn.Module):
     def __init__(self, config: GPTConfig):
         super().__init__()
         # separate LayerNorms - one before attention layer, one before MLP layer
-        self.ln1 = nn.LayerNorm(config.n_embd)
+        self.ln_1 = nn.LayerNorm(config.n_embd)
         self.attn = CausalSelfAttention(config)
-        self.ln2 = nn.LayerNorm(config.n_embd)
+        self.ln_2 = nn.LayerNorm(config.n_embd)
         self.mlp = MLP(config)
 
     def forward(self, x):
@@ -128,8 +129,8 @@ class Block(nn.Module):
         # note: pre-norm used (GPT-2/modern transformers), i.e. normalize before 
         # the sublayer and then add the residual
         # do not use the in-place addition operator - autograd needs the original x for backpropagation
-        x = x + self.attn(self.ln1(x))
-        x = x + self.mlp(self.ln2(x))
+        x = x + self.attn(self.ln_1(x))
+        x = x + self.mlp(self.ln_2(x))
         return x
 
 
@@ -209,7 +210,28 @@ class GPT(nn.Module):
         Returns: 
             GPT instance with initialized weights
         """
-        pass
+        # recall: @classmethod is used to define a method that is bound to the class
+        # itself rather than a specific instance
+        config_args = {
+            "gpt2": dict(n_layer=12, n_head=12, n_embd=768),
+            "gpt2-medium": dict(n_layer=24, n_head=16, n_embd=1024),
+            "gpt2-large":  dict(n_layer=36, n_head=20, n_embd=1280),
+            "gpt2-xl":     dict(n_layer=48, n_head=25, n_embd=1600),
+        }
+        # accept any model size as published by HuggingFace 
+        config_args = config_args[model_type]
+        # same values for all GPT-2 sizes
+        config_args["vocab_size"] = 50257
+        config_args["block_size"] = 1024
+        config_args["bias"] = True
+        config = GPTConfig(**config_args)
+        # instantiate a new GPT (cls is the GPT class)
+        model = cls(config)
+        # load GPT2 weights from HuggingFace
+        hf_model = GPT2LMHeadModel.from_pretrained(model_type)
+        sd = model.state_dict()
+        hf_sd = hf_model.state_dict()
+
 
     @torch.no_grad()
     def generate(self, idx, max_new_tokens: int, temperature: float = 1.0, top_k: int = None):
