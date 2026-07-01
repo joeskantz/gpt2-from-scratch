@@ -90,9 +90,48 @@ def test_gpt_loss():
     print(f"GPT loss test passed, loss == {loss.item():.2f}")
 
 
+def test_from_pretrained():
+    from transformers import GPT2LMHeadModel
+    model = GPT.from_pretrained('gpt2')
+    model.eval()
+    hf_model = GPT2LMHeadModel.from_pretrained('gpt2')
+    hf_model.eval()
+    torch.manual_seed(42)
+    idx = torch.randint(0, 50257, (1, 32))
+    with torch.no_grad():
+        my_logits, _ = model(idx)
+        hf_logits = hf_model(idx).logits
+    max_diff = (my_logits - hf_logits).abs().max().item()
+    print(f"Max logit diff: {max_diff:.2e}")
+    assert max_diff < 1e-3, f"Logits differ by {max_diff}, expected < 1e-3"
+    print("from_pretrained passed")
+
+
+def test_generate():
+    from transformers import GPT2Tokenizer, GPT2LMHeadModel
+    tokenizer = GPT2Tokenizer.from_pretrained('gpt2')
+    my_model = GPT.from_pretrained('gpt2')
+    my_model.eval()
+    hf_model = GPT2LMHeadModel.from_pretrained('gpt2')
+    hf_model.eval()
+    prompt = "The quick brown fox"
+    input_ids = tokenizer.encode(prompt, return_tensors='pt')    
+    my_output = my_model.generate(input_ids, max_new_tokens=20, temperature=1.0, top_k=1)
+    hf_output = hf_model.generate(
+        input_ids, max_new_tokens=20, do_sample=False,
+        pad_token_id=tokenizer.eos_token_id,
+    )
+    assert torch.equal(my_output, hf_output), \
+        f"Outputs differ:\nMine: {tokenizer.decode(my_output[0])}\nHF:   {tokenizer.decode(hf_output[0])}"
+    print(f"Generated: {tokenizer.decode(my_output[0])}")
+    print("generate passed")
+
+
 if __name__ == "__main__":
     test_causal_self_attention()
     test_mlp()
     test_block()
     test_gpt_forward()
     test_gpt_loss()
+    test_from_pretrained()
+    test_generate()

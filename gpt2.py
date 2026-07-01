@@ -231,7 +231,39 @@ class GPT(nn.Module):
         hf_model = GPT2LMHeadModel.from_pretrained(model_type)
         sd = model.state_dict()
         hf_sd = hf_model.state_dict()
-
+        # projection-like layers inside each block use Conv1D in HF - stored as (in, out)
+        # instead of (out, in) matching nn.Linear - must account for this
+        transpose_suffixes = (
+            ".attn.c_attn.weight",
+            ".attn.c_proj.weight",
+            ".mlp.c_fc.weight",
+            ".mlp.c_proj.weight"
+        )
+        # filter out buffers that aren't needed
+        skip_suffixes = (
+            ".attn.bias",
+            ".attn.masked_bias"
+        )
+        keys = [k for k in sd.keys() if not k.endswith(".mask")]
+        hf_keys = [k for k in hf_sd.keys() if not any(k.endswith(skip) for skip in skip_suffixes)]
+        # verify keys match after filtering
+        assert set(hf_keys) == set(keys), f"Key mismatch: hf_keys == {set(hf_keys)}\n\nsd_keys == {set(keys)}"
+        for key in hf_keys:
+            if key.endswith(transpose_suffixes):
+                # after transposing HF tensor, shape must match
+                assert sd[key].shape == hf_sd[key].shape[::-1], \
+                    f"Transpose shape mismatch on {key}: model {sd[key].shape}, HF {hf_sd[key].shape}"
+                # prevent gradient tracking - this is not a training step, so autograd shouldn't track it
+                with torch.no_grad():
+                    # copy in place
+                    sd[key].copy_(hf_sd[key].t())
+            else:
+                # direct copy - shape must match
+                assert sd[key].shape == hf_sd[key].shape, \
+                    f"Direct copy shape mismatch on {key}: model {sd[key].shape}, HF {hf_sd[key].shape}"
+                with torch.no_grad():
+                    sd[key].copy_(hf_sd[key])
+        return model
 
     @torch.no_grad()
     def generate(self, idx, max_new_tokens: int, temperature: float = 1.0, top_k: int = None):
@@ -247,4 +279,15 @@ class GPT(nn.Module):
         Returns:
             tensor of shape (batch, seq_len + max_new_tokens)
         """
-        pass
+        # recall: torch.no_grad() disables gradient tracking for the entire method (inference)
+        for _ in range(max_new_tokens):
+            idx_cond = idx if idx.size(1) <= self.config.block_size else idx[:, -self.config.block_size:]
+            logits, _ = self(idx_cond)
+            logits = logits[:, -1, :] / temperature
+            if top_k is not None:
+                v, _ = torch.topk(logits, min(top_k, logits.size(-1)))
+                logits[logits < v[:, [-1]]] = -float('Inf')
+            probs = F.softmax(logits, dim=-1)
+            idx_next = torch.multinomial(probs, num_samples=1)
+            idx = torch.cat((idx, idx_next), dim=1)
+        return idx
