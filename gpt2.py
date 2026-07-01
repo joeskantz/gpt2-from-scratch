@@ -180,13 +180,25 @@ class GPT(nn.Module):
         # apply dropout
         x = self.transformer.drop(x)
         # run through all Attention/MLP blocks
-        for block in self.transformer.h: # unavoidable python loop - no way to parallelize across blocks
+        # unavoidable python loop - no way to parallelize across blocks
+        for block in self.transformer.h:
             # take curr x, flow through block, update result back to x
             x = block(x)
         # apply final LayerNorm
         x = self.transformer.ln_f(x)
         logits = self.lm_head(x)
-        return (logits, None)
+        if targets is None:
+            loss = None
+        else:
+            # flatten from (B,T,C) to (B*T,C)
+            logits_flat = logits.view(logits.shape[0]*logits.shape[1], self.config.vocab_size)
+            # flatten from (B,T) to (B*T)
+            targets_flat = targets.view(targets.shape[0]*targets.shape[1])
+            loss = F.cross_entropy(logits_flat, targets_flat)
+        # TODO: if running inference (no targets), only compute logits for previous position to
+        # save time during generation
+        return (logits, loss)
+
 
     @classmethod
     def from_pretrained(cls, model_type: str):

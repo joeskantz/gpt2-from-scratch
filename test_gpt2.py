@@ -1,4 +1,4 @@
-import torch
+import torch, math
 from gpt2 import GPTConfig, CausalSelfAttention, MLP, Block, GPT
 
 
@@ -71,8 +71,28 @@ def test_gpt_forward():
     assert model.transformer.wte.weight.data_ptr() == model.lm_head.weight.data_ptr(), "Weight tying not set up correctly"
     print("Initial GPT forward tests passed (no targets)")
 
+
+def test_gpt_loss():
+    smaller_config = GPTConfig(block_size=64, vocab_size=1000, n_layer=2, n_head=4, n_embd=64, dropout=0.0)
+    model = GPT(smaller_config)
+    model.eval()
+    B_test, T_test = 2, 16
+    idx = torch.randint(0, smaller_config.vocab_size, (B_test, T_test))
+    targets = torch.randint(0, smaller_config.vocab_size, (B_test, T_test))
+    logits, loss = model(idx, targets)
+    expected_shape = (B_test, T_test, smaller_config.vocab_size)
+    assert logits.shape == expected_shape, f"Expected {expected_shape}, got {logits.shape}"
+    assert loss is not None and loss.dim() == 0, "Loss should be a scalar tensor"
+    # Untrained model produces approximately uniform predictions, i.e. prob at each token ~1/V
+    # where V=vocab_size, so loss == -ln(1/V) == log(V) ~ 6.9
+    expected = math.log(smaller_config.vocab_size)
+    assert abs(loss.item() - expected) < 2.0, f"Loss {loss.item():.2f} is outside reasonable range (expected ~{expected:.2f})"
+    print(f"GPT loss test passed, loss == {loss.item():.2f}")
+
+
 if __name__ == "__main__":
     test_causal_self_attention()
     test_mlp()
     test_block()
     test_gpt_forward()
+    test_gpt_loss()
