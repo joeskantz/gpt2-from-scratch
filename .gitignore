@@ -1,3 +1,5 @@
 venv
 wisdom.txt
 __pycache__
+hf_model.py
+rand.py
