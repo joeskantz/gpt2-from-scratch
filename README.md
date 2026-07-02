@@ -48,7 +48,7 @@ python test_gpt2.py
 
 Verifies each component in isolation, then checks logit parity and greedy generation against HuggingFace's GPT-2.
 
-### Helpful Resources
+## Helpful Resources
 
 I found the following to be particularly useful when learning about transformers and attention:
 
