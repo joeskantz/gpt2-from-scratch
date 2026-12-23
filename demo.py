@@ -20,7 +20,8 @@ def generate_text(model, tokenizer, prompt: str, max_new_tokens: int = 40, top_k
     """
     Encode a prompt, generate tokens, and decode back to text
     """
-    input_ids = tokenizer.encode(prompt, return_tensors='pt')
+    # move inputs to the model's device (CUDA when available)
+    input_ids = tokenizer.encode(prompt, return_tensors='pt').to(next(model.parameters()).device)
     output = model.generate(
         input_ids,
         max_new_tokens=max_new_tokens,
